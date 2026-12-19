@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>交互式 9×9 数独</title>
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* 基础字体与移动端防双击缩放 */
+    html, body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 数独棋盘宫格粗边框 */
+    .sudoku-grid {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      aspect-ratio: 1 / 1;
+      border: 2.5px solid #1e293b;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      background-color: #ffffff;
+      user-select: none;
+    }
+
+    .sudoku-cell {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: 1px solid #cbd5e1;
+      border-bottom: 1px solid #cbd5e1;
+      cursor: pointer;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    /* 每 3 列加粗右边框 */
+    .sudoku-cell[data-col="2"],
+    .sudoku-cell[data-col="5"] {
+      border-right: 2px solid #334155;
+    }
+    .sudoku-cell[data-col="8"] {
+      border-right: none;
+    }
+
+    /* 每 3 行加粗下边框 */
+    .sudoku-cell[data-row="2"],
+    .sudoku-cell[data-row="5"] {
+      border-bottom: 2px solid #334155;
+    }
+    .sudoku-cell[data-row="8"] {
+      border-bottom: none;
+    }
+
+    /* 高亮状态样式 */
+    .cell-peer {
+      background-color: #f1f5f9 !important;
+    }
+    .cell-same-num {
+      background-color: #dbeafe !important;
+    }
+    .cell-selected {
+      background-color: #bfdbfe !important;
+      box-shadow: inset 0 0 0 2px #2563eb;
+      z-index: 2;
+    }
+
+    /* 冲突状态 */
+    .cell-conflict {
+      background-color: #fee2e2 !important;
+    }
+    .cell-conflict .cell-value {
+      color: #dc2626 !important;
+    }
+    .cell-selected.cell-conflict {
+      background-color: #fecaca !important;
+      box-shadow: inset 0 0 0 2px #dc2626;
+    }
+
+    /* 固定题面数字与用户填入数字 */
+    .cell-fixed .cell-value {
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .cell-user .cell-value {
+      font-weight: 600;
+      color: #2563eb;
+    }
+
+    /* 候选数草稿 3x3 网格 */
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      width: 100%;
+      height: 100%;
+      padding: 2px;
+      pointer-events: none;
+    }
+    .note-num {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(8px, 1.8vw, 12px);
+      line-height: 1;
+      color: #64748b;
+      font-weight: 500;
+    }
+    .note-num.highlight-note {
+      color: #1d4ed8;
+      font-weight: 700;
+      background-color: rgba(147, 197, 253, 0.45);
+      border-radius: 3px;
+    }
+
+    /* 消息提示浮层动画 */
+    @keyframes fadeSlideDown {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-anim {
+      animation: fadeSlideDown 0.22s ease-out;
+    }
+
+    /* 胜利弹出动画 */
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .modal-pop {
+      animation: popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 flex flex-col items-center py-6 px-3 sm:px-6">
+  <!-- 顶部标题与状态栏 -->
+  <header class="w-full max-w-4xl flex flex-col gap-3 mb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+          交互式 9×9 数独
+        </h1>
+        <p class="text-sm text-slate-500 mt-0.5">
+          纯手动解题体验 · 支持多难度、草稿笔记、实时高亮与冲突检测
+        </p>
+      </div>
+      <div class="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
+        <div class="bg-white border border-slate-200 rounded-xl px-3.5 py-2 shadow-sm flex items-center gap-2">
+          <span class="text-xs font-medium text-slate-500">已填进度</span>
+          <span id="progressText" class="text-sm font-bold text-slate-800">0 / 81</span>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 shadow-sm flex items-center gap-2">
+          <span class="text-xs font-medium text-slate-500 pl-1.5">用时</span>
+          <span id="timerText" class="text-sm font-bold text-slate-800 tabular-nums">00:00</span>
+          <button
+            id="pauseBtn"
+            type="button"
+            class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition"
+            title="暂停/继续计时"
+            aria-label="暂停或继续计时"
+          >
+            <svg id="pauseIcon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/>
+            </svg>
+            <svg id="playIcon" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 难度切换工具栏 -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl p-2 shadow-sm">
+      <div class="flex items-center gap-1.5" role="group" aria-label="难度选择">
+        <span class="text-xs font-semibold text-slate-500 px-2">难度</span>
+        <button
+          type="button"
+          data-difficulty="easy"
+          class="difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          简单
+        </button>
+        <button
+          type="button"
+          data-difficulty="medium"
+          class="difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          中等
+        </button>
+        <button
+          type="button"
+          data-difficulty="hard"
+          class="difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          困难
+        </button>
+      </div>
+
+      <button
+        id="newGameBtn"
+        type="button"
+        class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white transition flex items-center gap-1.5 active:scale-95"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+        </svg>
+        新关卡
+      </button>
+    </div>
+  </header>
+
+  <!-- 顶部状态提示条 -->
+  <div id="statusBanner" class="w-full max-w-4xl mb-4 hidden">
+    <div id="statusBannerInner" class="toast-anim rounded-xl px-4 py-2.5 text-sm font-medium flex items-center justify-between border shadow-sm">
+      <span id="statusBannerText"></span>
+      <button id="statusBannerClose" class="ml-3 text-current opacity-70 hover:opacity-100 text-lg leading-none" aria-label="关闭提示">×</button>
+    </div>
+  </div>
+
+  <!-- 主内容区：左侧棋盘，右侧操作面板 -->
+  <main class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- 棋盘区域 -->
+    <section class="lg:col-span-7 w-full max-w-[520px] mx-auto">
+      <div class="relative bg-white p-2.5 sm:p-3.5 rounded-2xl shadow-md border border-slate-200">
+        <div id="sudokuBoard" class="sudoku-grid" role="grid" aria-label="9乘9数独棋盘">
+          <!-- 81个格子将由 JavaScript 动态生成 -->
+        </div>
+
+        <!-- 暂停遮罩层 -->
+        <div
+          id="pauseOverlay"
+          class="absolute inset-2.5 sm:inset-3.5 rounded-xl bg-slate-900/85 backdrop-blur-md hidden flex-col items-center justify-center text-white z-20"
+        >
+          <div class="w-12 h-12 rounded-full bg-white/15 flex items-center justify-center mb-3">
+            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/>
+            </svg>
+          </div>
+          <p class="text-lg font-bold">游戏已暂停</p>
+          <p class="text-xs text-slate-300 mt-1 mb-4">盘面已隐藏以保持计时公平</p>
+          <button
+            id="resumeBtn"
+            type="button"
+            class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold transition shadow-md"
+          >
+            继续游戏
+          </button>
+        </div>
+      </div>
+      <p class="text-xs text-slate-400 text-center mt-2.5">
+        提示：点击格子后，可使用键盘数字 <kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">1-9</kbd>、方向键移动、<kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">Backspace</kbd> 清空、<kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">N</kbd> 切换草稿模式。
+      </p>
+    </section>
+
+    <!-- 控制面板与数字键盘 -->
+    <aside class="lg:col-span-5 w-full max-w-[520px] mx-auto flex flex-col gap-4">
+      <!-- 模式开关区 -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3">
+        <!-- 候选数/草稿模式开关 -->
+        <button
+          id="notesToggleBtn"
+          type="button"
+          class="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors"
+        >
+          <div class="flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center" id="notesIconWrap">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487z" />
+              </svg>
+            </span>
+            <div class="text-left">
+              <div class="text-sm font-semibold text-slate-800">候选数 / 草稿模式</div>
+              <div class="text-xs text-slate-500">在一个格子里标记多个可能数字</div>
+            </div>
+          </div>
+          <span id="notesBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-200 text-slate-600">已关闭</span>
+        </button>
+
+        <!-- 规则冲突检测开关 -->
+        <button
+          id="conflictToggleBtn"
+          type="button"
+          class="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-50 transition-colors"
+        >
+          <div class="flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center" id="conflictIconWrap">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+              </svg>
+            </span>
+            <div class="text-left">
+              <div class="text-sm font-semibold text-slate-800">实时冲突检测</div>
+              <div class="text-xs text-slate-500">同行、列或宫格重复时标红提示</div>
+            </div>
+          </div>
+          <span id="conflictBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500 text-white">已开启</span>
+        </button>
+      </div>
+
+      <!-- 快捷操作按钮区 -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+        <div class="grid grid-cols-4 gap-2">
+          <button
+            id="undoBtn"
+            type="button"
+            class="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 transition disabled:opacity-40 disabled:pointer-events-none"
+            title="撤销 (Ctrl+Z)"
+          >
+            <svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
+            </svg>
+            <span class="text-xs font-medium text-slate-700">撤销</span>
+          </button>
+
+          <button
+            id="redoBtn"
+            type="button"
+            class="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 transition disabled:opacity-40 disabled:pointer-events-none"
+            title="重做 (Ctrl+Y)"
+          >
+            <svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3" />
+            </svg>
+            <span class="text-xs font-medium text-slate-700">重做</span>
+          </button>
+
+          <button
+            id="eraseBtn"
+            type="button"
+            class="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 transition"
+            title="清空当前格 (Delete/Backspace)"
+          >
+            <svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9.75L14.25 12m0 0l2.25 2.25M14.25 12l2.25-2.25M14.25 12L12 14.25m-2.58 4.92l-6.375-6.375a1.125 1.125 0 010-1.59L9.42 4.83c.211-.211.498-.33.796-.33H19.5a2.25 2.25 0 012.25 2.25v10.5a2.25 2.25 0 01-2.25 2.25h-9.284c-.298 0-.585-.119-.796-.33z" />
+            </svg>
+            <span class="text-xs font-medium text-slate-700">清空</span>
+          </button>
+
+          <button
+            id="resetBtn"
+            type="button"
+            class="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 active:scale-95 transition group"
+            title="重置本局"
+          >
+            <svg class="w-5 h-5 text-slate-700 group-hover:text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+            </svg>
+            <span class="text-xs font-medium text-slate-700 group-hover:text-rose-600">重置本局</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 屏幕数字键盘 1-9 -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-2.5">
+          <span class="text-xs font-semibold text-slate-500">数字键盘</span>
+          <span id="keypadHint" class="text-xs text-slate-400">当前：填入正式数字</span>
+        </div>
+        <div id="numberPad" class="grid grid-cols-3 sm:grid-cols-9 lg:grid-cols-3 gap-2">
+          <!-- 数字 1-9 按钮由 JS 生成 -->
+        </div>
+      </div>
+
+      <!-- 检查是否完成按钮 -->
+      <button
+        id="checkBtn"
+        type="button"
+        class="w-full py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-md shadow-blue-600/20 transition flex items-center justify-center gap-2"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        检查是否完成
+      </button>
+    </aside>
+  </main>
+
+  <!-- 自定义确认重置弹窗（替代 confirm） -->
+  <div id="resetModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
+    <div class="modal-pop bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-6">
+      <h2 class="text-lg font-bold text-slate-900">重置为初始题盘？</h2>
+      <p class="text-sm text-slate-500 mt-2">
+        这将会清空你目前填入的所有数字和草稿笔记，并重新开始计时。此操作无法撤销。
+      </p>
+      <div class="flex items-center justify-end gap-2.5 mt-6">
+        <button id="cancelResetBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition">
+          取消
+        </button>
+        <button id="confirmResetBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition">
+          确认重置
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全部完成庆祝弹窗 -->
+  <div id="winModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
+    <div class="modal-pop bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-6 text-center">
+      <div class="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-4">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+        </svg>
+      </div>
+      <h2 class="text-xl font-extrabold text-slate-900">恭喜完成！</h2>
+      <p class="text-sm text-slate-500 mt-2">
+        所有 81 个格子均已填满，且完全符合数独规则。
+      </p>
+      <div class="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
+        <div class="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 px-3 py-1.5 rounded-xl border border-blue-100">
+          <span class="text-xs">难度</span>
+          <span id="winDifficultyText" class="text-sm font-bold">中等</span>
+        </div>
+        <div class="inline-flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl">
+          <span class="text-xs text-slate-500">本局用时</span>
+          <span id="winTimeText" class="text-sm font-bold text-slate-900 tabular-nums">00:00</span>
+        </div>
+      </div>
+
+      <div class="mt-5">
+        <p class="text-xs text-slate-400 mb-2">切换难度开始新局</p>
+        <div class="flex items-center justify-center gap-2">
+          <button type="button" data-win-diff="easy" class="win-diff-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 transition">简单</button>
+          <button type="button" data-win-diff="medium" class="win-diff-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 transition">中等</button>
+          <button type="button" data-win-diff="hard" class="win-diff-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 transition">困难</button>
+        </div>
+      </div>
+
+      <div class="mt-6 flex items-center justify-center gap-3">
+        <button id="closeWinModalBtn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">
+          查看棋盘
+        </button>
+        <button id="nextLevelBtn" type="button" class="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 transition shadow-sm">
+          挑战下一关
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 默认中等难度经典初始题目
+    const DEFAULT_MEDIUM_PUZZLE = [
+      [5, 3, 0, 0, 7, 0, 0, 0, 0],
+      [6, 0, 0, 1, 9, 5, 0, 0, 0],
+      [0, 9, 8, 0, 0, 0, 0, 6, 0],
+      [8, 0, 0, 0, 6, 0, 0, 0, 3],
+      [4, 0, 0, 8, 0, 3, 0, 0, 1],
+      [7, 0, 0, 0, 2, 0, 0, 0, 6],
+      [0, 6, 0, 0, 0, 0, 2, 8, 0],
+      [0, 0, 0, 4, 1, 9, 0, 0, 5],
+      [0, 0, 0, 0, 8, 0, 0, 7, 9]
+    ];
+
+    // 难度配置（保留的已知数字个数）
+    const DIFFICULTY_CONFIG = {
+      easy: { label: '简单', clues: 40 },
+      medium: { label: '中等', clues: 32 },
+      hard: { label: '困难', clues: 25 }
+    };
+
+    // 游戏状态
+    let currentDifficulty = 'medium';
+    let initialPuzzle = cloneGrid(DEFAULT_MEDIUM_PUZZLE);
+    let board = cloneGrid(initialPuzzle);
+    // notes[r][c] 为 Set<number>
+    let notes = createEmptyNotes();
+    let selected = { row: 0, col: 0 };
+    let notesMode = false;
+    let showConflicts = true;
+    let history = [];
+    let redoStack = [];
+    let secondsElapsed = 0;
+    let timerInterval = null;
+    let timerStarted = false;
+    let isPaused = false;
+    let hasCompleted = false;
+
+    // DOM 元素引用
+    const boardEl = document.getElementById('sudokuBoard');
+    const numberPadEl = document.getElementById('numberPad');
+    const progressTextEl = document.getElementById('progressText');
+    const timerTextEl = document.getElementById('timerText');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const pauseIcon = document.getElementById('pauseIcon');
+    const playIcon = document.getElementById('playIcon');
+    const pauseOverlay = document.getElementById('pauseOverlay');
+    const resumeBtn = document.getElementById('resumeBtn');
+
+    const difficultyBtns = document.querySelectorAll('.difficulty-btn');
+    const newGameBtn = document.getElementById('newGameBtn');
+
+    const notesToggleBtn = document.getElementById('notesToggleBtn');
+    const notesBadge = document.getElementById('notesBadge');
+    const notesIconWrap = document.getElementById('notesIconWrap');
+    const keypadHint = document.getElementById('keypadHint');
+    const conflictToggleBtn = document.getElementById('conflictToggleBtn');
+    const conflictBadge = document.getElementById('conflictBadge');
+    const conflictIconWrap = document.getElementById('conflictIconWrap');
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    const eraseBtn = document.getElementById('eraseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const checkBtn = document.getElementById('checkBtn');
+
+    const statusBanner = document.getElementById('statusBanner');
+    const statusBannerInner = document.getElementById('statusBannerInner');
+    const statusBannerText = document.getElementById('statusBannerText');
+    const statusBannerClose = document.getElementById('statusBannerClose');
+
+    const resetModal = document.getElementById('resetModal');
+    const cancelResetBtn = document.getElementById('cancelResetBtn');
+    const confirmResetBtn = document.getElementById('confirmResetBtn');
+
+    const winModal = document.getElementById('winModal');
+    const winDifficultyText = document.getElementById('winDifficultyText');
+    const winTimeText = document.getElementById('winTimeText');
+    const closeWinModalBtn = document.getElementById('closeWinModalBtn');
+    const nextLevelBtn = document.getElementById('nextLevelBtn');
+    const winDiffBtns = document.querySelectorAll('.win-diff-btn');
+
+    // 工具函数：深拷贝棋盘与笔记
+    function cloneGrid(grid) {
+      return grid.map(row => [...row]);
+    }
+
+    function createEmptyNotes() {
+      return Array.from({ length: 9 }, () =>
+        Array.from({ length: 9 }, () => new Set())
+      );
+    }
+
+    function cloneNotes(n) {
+      return n.map(row => row.map(cellSet => new Set(cellSet)));
+    }
+
+    function isFixed(row, col) {
+      return initialPuzzle[row][col] !== 0;
+    }
+
+    function formatTime(totalSeconds) {
+      const m = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const s = String(totalSeconds % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    // 洗牌算法（用于生成随机合法终盘与随机挖空）
+    function shuffleArray(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    // 检查某位置填入 num 是否合法（用于生成器）
+    function isSafeToPlace(grid, row, col, num) {
+      for (let i = 0; i < 9; i++) {
+        if (grid[row][i] === num || grid[i][col] === num) return false;
+      }
+      const boxR = Math.floor(row / 3) * 3;
+      const boxC = Math.floor(col / 3) * 3;
+      for (let dr = 0; dr < 3; dr++) {
+        for (let dc = 0; dc < 3; dc++) {
+          if (grid[boxR + dr][boxC + dc] === num) return false;
+        }
+      }
+      return true;
+    }
+
+    // 随机化回溯填充完整合法数独终盘
+    function fillFullGrid(grid) {
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (grid[r][c] === 0) {
+            const nums = shuffleArray([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+            for (const num of nums) {
+              if (isSafeToPlace(grid, r, c, num)) {
+                grid[r][c] = num;
+                if (fillFullGrid(grid)) return true;
+                grid[r][c] = 0;
+              }
+            }
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    // 生成指定难度的新数独题目（确保从完整终盘挖空，一定有解）
+    function generatePuzzle(difficulty) {
+      const targetClues = DIFFICULTY_CONFIG[difficulty].clues;
+      const grid = Array.from({ length: 9 }, () => Array(9).fill(0));
+      fillFullGrid(grid);
+
+      const positions = [];
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          positions.push([r, c]);
+        }
+      }
+      shuffleArray(positions);
+
+      const toRemove = 81 - targetClues;
+      for (let i = 0; i < toRemove; i++) {
+        const [r, c] = positions[i];
+        grid[r][c] = 0;
+      }
+
+      return grid;
+    }
+
+    // 计时器控制
+    function startTimer() {
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (timerStarted && !hasCompleted && !isPaused) {
+          secondsElapsed++;
+          timerTextEl.textContent = formatTime(secondsElapsed);
+        }
+      }, 1000);
+    }
+
+    function ensureTimerStarted() {
+      if (!timerStarted && !hasCompleted) {
+        timerStarted = true;
+      }
+    }
+
+    // 暂停/继续游戏并更新遮罩与图标
+    function setPaused(paused) {
+      isPaused = paused && !hasCompleted;
+      if (isPaused) {
+        pauseOverlay.classList.remove('hidden');
+        pauseOverlay.classList.add('flex');
+        pauseIcon.classList.add('hidden');
+        playIcon.classList.remove('hidden');
+      } else {
+        pauseOverlay.classList.add('hidden');
+        pauseOverlay.classList.remove('flex');
+        pauseIcon.classList.remove('hidden');
+        playIcon.classList.add('hidden');
+      }
+    }
+
+    // 更新难度按钮高亮状态
+    function updateDifficultyUI() {
+      difficultyBtns.forEach(btn => {
+        const diff = btn.dataset.difficulty;
+        if (diff === currentDifficulty) {
+          btn.className = 'difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm transition';
+        } else {
+          btn.className = 'difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition';
+        }
+      });
+    }
+
+    // 开始全新一关
+    function startNewGame(difficulty = currentDifficulty) {
+      currentDifficulty = difficulty;
+      updateDifficultyUI();
+      initialPuzzle = generatePuzzle(currentDifficulty);
+      board = cloneGrid(initialPuzzle);
+      notes = createEmptyNotes();
+      history = [];
+      redoStack = [];
+      secondsElapsed = 0;
+      timerStarted = false;
+      hasCompleted = false;
+      setPaused(false);
+      timerTextEl.textContent = '00:00';
+      winModal.classList.add('hidden');
+      winModal.classList.remove('flex');
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+      renderBoard();
+      showBanner(`已生成新的「${DIFFICULTY_CONFIG[currentDifficulty].label}」难度关卡，祝你挑战成功！`, 'info');
+    }
+
+    // 顶部提示消息
+    let bannerTimeout = null;
+    function showBanner(message, type = 'info') {
+      const styles = {
+        info: 'bg-blue-50 text-blue-800 border-blue-200',
+        success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        warning: 'bg-amber-50 text-amber-800 border-amber-200',
+        error: 'bg-rose-50 text-rose-800 border-rose-200'
+      };
+      statusBannerInner.className = `toast-anim rounded-xl px-4 py-2.5 text-sm font-medium flex items-center justify-between border shadow-sm ${styles[type] || styles.info}`;
+      statusBannerText.textContent = message;
+      statusBanner.classList.remove('hidden');
+
+      if (bannerTimeout) clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => {
+        statusBanner.classList.add('hidden');
+      }, 5000);
+    }
+
+    // 计算当前棋盘所有存在冲突的格子
+    function getConflicts() {
+      const conflicts = new Set();
+
+      // 检查行
+      for (let r = 0; r < 9; r++) {
+        const seen = new Map();
+        for (let c = 0; c < 9; c++) {
+          const val = board[r][c];
+          if (val === 0) continue;
+          if (seen.has(val)) {
+            conflicts.add(`${r}-${c}`);
+            conflicts.add(`${r}-${seen.get(val)}`);
+          } else {
+            seen.set(val, c);
+          }
+        }
+      }
+
+      // 检查列
+      for (let c = 0; c < 9; c++) {
+        const seen = new Map();
+        for (let r = 0; r < 9; r++) {
+          const val = board[r][c];
+          if (val === 0) continue;
+          if (seen.has(val)) {
+            conflicts.add(`${r}-${c}`);
+            conflicts.add(`${seen.get(val)}-${c}`);
+          } else {
+            seen.set(val, r);
+          }
+        }
+      }
+
+      // 检查 3x3 宫格
+      for (let br = 0; br < 3; br++) {
+        for (let bc = 0; bc < 3; bc++) {
+          const seen = new Map();
+          for (let dr = 0; dr < 3; dr++) {
+            for (let dc = 0; dc < 3; dc++) {
+              const r = br * 3 + dr;
+              const c = bc * 3 + dc;
+              const val = board[r][c];
+              if (val === 0) continue;
+              if (seen.has(val)) {
+                conflicts.add(`${r}-${c}`);
+                conflicts.add(seen.get(val));
+              } else {
+                seen.set(val, `${r}-${c}`);
+              }
+            }
+          }
+        }
+      }
+
+      return conflicts;
+    }
+
+    // 记录历史快照用于撤销/重做
+    function pushHistory() {
+      history.push({
+        board: cloneGrid(board),
+        notes: cloneNotes(notes)
+      });
+      if (history.length > 200) history.shift();
+      redoStack = [];
+      updateUndoRedoButtons();
+    }
+
+    function updateUndoRedoButtons() {
+      undoBtn.disabled = history.length === 0;
+      redoBtn.disabled = redoStack.length === 0;
+    }
+
+    // 初始化构建 81 个格子 DOM
+    function buildBoardDOM() {
+      boardEl.innerHTML = '';
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'sudoku-cell';
+          cell.dataset.row = r;
+          cell.dataset.col = c;
+          cell.setAttribute('role', 'gridcell');
+          cell.setAttribute('tabindex', '-1');
+
+          const valueSpan = document.createElement('span');
+          valueSpan.className = 'cell-value text-xl sm:text-2xl md:text-[26px] leading-none';
+
+          const notesGrid = document.createElement('div');
+          notesGrid.className = 'notes-grid hidden';
+          for (let n = 1; n <= 9; n++) {
+            const noteEl = document.createElement('span');
+            noteEl.className = 'note-num';
+            noteEl.dataset.note = n;
+            notesGrid.appendChild(noteEl);
+          }
+
+          cell.appendChild(valueSpan);
+          cell.appendChild(notesGrid);
+
+          cell.addEventListener('click', () => {
+            selected = { row: r, col: c };
+            renderBoard();
+          });
+
+          boardEl.appendChild(cell);
+        }
+      }
+    }
+
+    // 初始化构建数字键盘 1-9
+    function buildNumberPadDOM() {
+      numberPadEl.innerHTML = '';
+      for (let n = 1; n <= 9; n++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.num = n;
+        btn.className = 'num-btn flex flex-col items-center justify-center py-2.5 sm:py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 active:scale-95 transition';
+        btn.innerHTML = `
+          <span class="text-lg sm:text-xl font-bold text-slate-800 leading-none">${n}</span>
+          <span class="num-count text-[10px] text-slate-400 mt-1 leading-none"></span>
+        `;
+        btn.addEventListener('click', () => {
+          handleNumberInput(n);
+        });
+        numberPadEl.appendChild(btn);
+      }
+    }
+
+    // 渲染棋盘与计数
+    function renderBoard() {
+      const conflicts = showConflicts ? getConflicts() : new Set();
+      const selVal = board[selected.row][selected.col];
+      const selBoxR = Math.floor(selected.row / 3);
+      const selBoxC = Math.floor(selected.col / 3);
+
+      let filledCount = 0;
+      const counts = Array(10).fill(0);
+
+      const cells = boardEl.children;
+      for (let i = 0; i < 81; i++) {
+        const r = Math.floor(i / 9);
+        const c = i % 9;
+        const cell = cells[i];
+        const valueSpan = cell.querySelector('.cell-value');
+        const notesGrid = cell.querySelector('.notes-grid');
+        const val = board[r][c];
+
+        if (val !== 0) {
+          filledCount++;
+          counts[val]++;
+        }
+
+        // 重置状态类
+        cell.classList.remove(
+          'cell-fixed',
+          'cell-user',
+          'cell-selected',
+          'cell-peer',
+          'cell-same-num',
+          'cell-conflict'
+        );
+
+        if (isFixed(r, c)) {
+          cell.classList.add('cell-fixed');
+        } else if (val !== 0) {
+          cell.classList.add('cell-user');
+        }
+
+        // 高亮同行、同列、同宫格
+        const sameBox = Math.floor(r / 3) === selBoxR && Math.floor(c / 3) === selBoxC;
+        if (r === selected.row && c === selected.col) {
+          cell.classList.add('cell-selected');
+        } else if (r === selected.row || c === selected.col || sameBox) {
+          cell.classList.add('cell-peer');
+        }
+
+        // 高亮相同数字
+        if (selVal !== 0 && val === selVal && !(r === selected.row && c === selected.col)) {
+          cell.classList.add('cell-same-num');
+        }
+
+        // 冲突标红
+        if (conflicts.has(`${r}-${c}`)) {
+          cell.classList.add('cell-conflict');
+        }
+
+        // 更新数字或候选数草稿
+        if (val !== 0) {
+          valueSpan.textContent = val;
+          valueSpan.classList.remove('hidden');
+          notesGrid.classList.add('hidden');
+        } else {
+          valueSpan.textContent = '';
+          valueSpan.classList.add('hidden');
+          const cellNotes = notes[r][c];
+          if (cellNotes.size > 0) {
+            notesGrid.classList.remove('hidden');
+            const noteSpans = notesGrid.children;
+            for (let n = 1; n <= 9; n++) {
+              const ns = noteSpans[n - 1];
+              if (cellNotes.has(n)) {
+                ns.textContent = n;
+                if (selVal === n) {
+                  ns.classList.add('highlight-note');
+                } else {
+                  ns.classList.remove('highlight-note');
+                }
+              } else {
+                ns.textContent = '';
+                ns.classList.remove('highlight-note');
+              }
+            }
+          } else {
+            notesGrid.classList.add('hidden');
+          }
+        }
+      }
+
+      // 更新进度显示
+      progressTextEl.textContent = `${filledCount} / 81`;
+
+      // 更新数字键盘上的剩余数量提示
+      const numBtns = numberPadEl.querySelectorAll('.num-btn');
+      numBtns.forEach(btn => {
+        const n = Number(btn.dataset.num);
+        const remaining = 9 - counts[n];
+        const countEl = btn.querySelector('.num-count');
+        if (remaining > 0) {
+          countEl.textContent = `剩 ${remaining}`;
+          btn.classList.remove('opacity-45');
+        } else if (remaining === 0) {
+          countEl.textContent = '已满';
+          btn.classList.add('opacity-45');
+        } else {
+          countEl.textContent = `多 ${Math.abs(remaining)}`;
+          btn.classList.remove('opacity-45');
+        }
+      });
+
+      updateUndoRedoButtons();
+    }
+
+    // 处理填入/修改数字
+    function handleNumberInput(num) {
+      if (isPaused) return;
+      const { row, col } = selected;
+      if (isFixed(row, col)) {
+        showBanner('这是初始题目数字，不能修改哦。', 'info');
+        return;
+      }
+
+      if (notesMode) {
+        // 草稿模式：如果格子已有正式数字，先不切换或提示先清空
+        if (board[row][col] !== 0) {
+          showBanner('当前格子已有正式数字，请先清空后再添加候选数。', 'warning');
+          return;
+        }
+        ensureTimerStarted();
+        pushHistory();
+        if (notes[row][col].has(num)) {
+          notes[row][col].delete(num);
+        } else {
+          notes[row][col].add(num);
+        }
+        renderBoard();
+      } else {
+        // 正式填入模式
+        ensureTimerStarted();
+        if (board[row][col] === num && notes[row][col].size === 0) {
+          // 再次点击相同数字则清空
+          pushHistory();
+          board[row][col] = 0;
+        } else {
+          pushHistory();
+          board[row][col] = num;
+          notes[row][col].clear();
+        }
+        renderBoard();
+        checkAutoWin();
+      }
+    }
+
+    // 自动检测是否通关（81格填满且无任何冲突）
+    function checkAutoWin() {
+      if (hasCompleted) return;
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (board[r][c] === 0) return;
+        }
+      }
+      if (getConflicts().size === 0) {
+        triggerWin();
+      }
+    }
+
+    // 弹出通关弹窗
+    function triggerWin() {
+      hasCompleted = true;
+      setPaused(false);
+      winDifficultyText.textContent = DIFFICULTY_CONFIG[currentDifficulty].label;
+      winTimeText.textContent = formatTime(secondsElapsed);
+      winModal.classList.remove('hidden');
+      winModal.classList.add('flex');
+    }
+
+    // 清空当前选中格
+    function handleErase() {
+      if (isPaused) return;
+      const { row, col } = selected;
+      if (isFixed(row, col)) {
+        showBanner('初始题目数字不能清空。', 'info');
+        return;
+      }
+      if (board[row][col] === 0 && notes[row][col].size === 0) return;
+      pushHistory();
+      board[row][col] = 0;
+      notes[row][col].clear();
+      renderBoard();
+    }
+
+    // 撤销
+    function handleUndo() {
+      if (isPaused || history.length === 0) return;
+      redoStack.push({
+        board: cloneGrid(board),
+        notes: cloneNotes(notes)
+      });
+      const prev = history.pop();
+      board = prev.board;
+      notes = prev.notes;
+      renderBoard();
+    }
+
+    // 重做
+    function handleRedo() {
+      if (isPaused || redoStack.length === 0) return;
+      history.push({
+        board: cloneGrid(board),
+        notes: cloneNotes(notes)
+      });
+      const next = redoStack.pop();
+      board = next.board;
+      notes = next.notes;
+      renderBoard();
+    }
+
+    // 切换草稿模式
+    function toggleNotesMode() {
+      notesMode = !notesMode;
+      if (notesMode) {
+        notesToggleBtn.className = 'w-full flex items-center justify-between px-4 py-3 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100/70 transition-colors';
+        notesIconWrap.className = 'w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center';
+        notesBadge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-blue-600 text-white';
+        notesBadge.textContent = '已开启';
+        keypadHint.textContent = '当前：标记候选数草稿';
+        keypadHint.className = 'text-xs font-medium text-blue-600';
+      } else {
+        notesToggleBtn.className = 'w-full flex items-center justify-between px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors';
+        notesIconWrap.className = 'w-8 h-8 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center';
+        notesBadge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-slate-200 text-slate-600';
+        notesBadge.textContent = '已关闭';
+        keypadHint.textContent = '当前：填入正式数字';
+        keypadHint.className = 'text-xs text-slate-400';
+      }
+    }
+
+    // 切换冲突检测
+    function toggleConflictDetection() {
+      showConflicts = !showConflicts;
+      if (showConflicts) {
+        conflictToggleBtn.className = 'w-full flex items-center justify-between px-4 py-3 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-50 transition-colors';
+        conflictIconWrap.className = 'w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center';
+        conflictBadge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500 text-white';
+        conflictBadge.textContent = '已开启';
+      } else {
+        conflictToggleBtn.className = 'w-full flex items-center justify-between px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors';
+        conflictIconWrap.className = 'w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center';
+        conflictBadge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-slate-200 text-slate-600';
+        conflictBadge.textContent = '已关闭';
+      }
+      renderBoard();
+    }
+
+    // 检查是否完成（不剧透答案）
+    function handleCheckCompletion() {
+      let emptyCount = 0;
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (board[r][c] === 0) emptyCount++;
+        }
+      }
+
+      const conflicts = getConflicts();
+      if (conflicts.size > 0) {
+        if (emptyCount > 0) {
+          showBanner(`目前还有 ${emptyCount} 个空格未填，并且盘面上存在规则冲突，请检查重复数字。`, 'error');
+        } else {
+          showBanner('棋盘已填满，但存在重复数字违反数独规则，请再检查一下哦！', 'error');
+        }
+        return;
+      }
+
+      if (emptyCount > 0) {
+        showBanner(`目前没有发现规则冲突，加油！还剩 ${emptyCount} 个空格。`, 'info');
+        return;
+      }
+
+      // 全部填满且无冲突 -> 胜利
+      triggerWin();
+    }
+
+    // 重置本局（保留当前题目，清空玩家填的内容）
+    function performReset() {
+      board = cloneGrid(initialPuzzle);
+      notes = createEmptyNotes();
+      history = [];
+      redoStack = [];
+      secondsElapsed = 0;
+      timerStarted = false;
+      hasCompleted = false;
+      setPaused(false);
+      timerTextEl.textContent = '00:00';
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+      winModal.classList.add('hidden');
+      winModal.classList.remove('flex');
+      renderBoard();
+      showBanner('已重置本局，填入第一个数字后开始计时。', 'info');
+    }
+
+    // 绑定事件监听
+    difficultyBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const diff = btn.dataset.difficulty;
+        startNewGame(diff);
+      });
+    });
+
+    newGameBtn.addEventListener('click', () => startNewGame(currentDifficulty));
+    pauseBtn.addEventListener('click', () => setPaused(!isPaused));
+    resumeBtn.addEventListener('click', () => setPaused(false));
+
+    notesToggleBtn.addEventListener('click', toggleNotesMode);
+    conflictToggleBtn.addEventListener('click', toggleConflictDetection);
+    undoBtn.addEventListener('click', handleUndo);
+    redoBtn.addEventListener('click', handleRedo);
+    eraseBtn.addEventListener('click', handleErase);
+    checkBtn.addEventListener('click', handleCheckCompletion);
+
+    statusBannerClose.addEventListener('click', () => {
+      statusBanner.classList.add('hidden');
+    });
+
+    resetBtn.addEventListener('click', () => {
+      resetModal.classList.remove('hidden');
+      resetModal.classList.add('flex');
+    });
+    cancelResetBtn.addEventListener('click', () => {
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+    });
+    confirmResetBtn.addEventListener('click', performReset);
+
+    closeWinModalBtn.addEventListener('click', () => {
+      winModal.classList.add('hidden');
+      winModal.classList.remove('flex');
+    });
+    nextLevelBtn.addEventListener('click', () => startNewGame(currentDifficulty));
+    winDiffBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const diff = btn.dataset.winDiff;
+        startNewGame(diff);
+      });
+    });
+
+    // 全局键盘交互
+    document.addEventListener('keydown', (e) => {
+      // 如果弹窗打开，按 Esc 关闭
+      if (e.key === 'Escape') {
+        resetModal.classList.add('hidden');
+        resetModal.classList.remove('flex');
+        winModal.classList.add('hidden');
+        winModal.classList.remove('flex');
+        return;
+      }
+
+      if (isPaused) return;
+
+      // 快捷键撤销/重做
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      // 切换草稿模式快捷键 N
+      if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        toggleNotesMode();
+        return;
+      }
+
+      // 方向键移动选中格
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        selected.row = (selected.row + 8) % 9;
+        renderBoard();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        selected.row = (selected.row + 1) % 9;
+        renderBoard();
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        selected.col = (selected.col + 8) % 9;
+        renderBoard();
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        selected.col = (selected.col + 1) % 9;
+        renderBoard();
+        return;
+      }
+
+      // 数字输入 1-9
+      if (/^[1-9]$/.test(e.key)) {
+        e.preventDefault();
+        handleNumberInput(Number(e.key));
+        return;
+      }
+
+      // 清空当前格
+      if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+        e.preventDefault();
+        handleErase();
+      }
+    });
+
+    // 启动初始化
+    updateDifficultyUI();
+    buildBoardDOM();
+    buildNumberPadDOM();
+    renderBoard();
+    startTimer();
+  </script>
+</body>
+</html>
