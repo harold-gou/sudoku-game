@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>交互式 9×9 数独</title>
+  <title>交互式数独（4×4 / 6×6 / 9×9）</title>
   <!-- 引入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -17,10 +17,9 @@
       -webkit-tap-highlight-color: transparent;
     }
 
-    /* 数独棋盘宫格粗边框 */
+    /* 数独棋盘通用容器（列数由 JS 动态设置） */
     .sudoku-grid {
       display: grid;
-      grid-template-columns: repeat(9, 1fr);
       aspect-ratio: 1 / 1;
       border: 2.5px solid #1e293b;
       border-radius: 0.75rem;
@@ -37,25 +36,25 @@
       border-right: 1px solid #cbd5e1;
       border-bottom: 1px solid #cbd5e1;
       cursor: pointer;
+      aspect-ratio: 1 / 1;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
       transition: background-color 0.12s ease, color 0.12s ease;
     }
 
-    /* 每 3 列加粗右边框 */
-    .sudoku-cell[data-col="2"],
-    .sudoku-cell[data-col="5"] {
-      border-right: 2px solid #334155;
+    /* 动态宫格粗边框辅助类 */
+    .cell-border-right-thick {
+      border-right: 2px solid #334155 !important;
     }
-    .sudoku-cell[data-col="8"] {
-      border-right: none;
+    .cell-border-bottom-thick {
+      border-bottom: 2px solid #334155 !important;
     }
-
-    /* 每 3 行加粗下边框 */
-    .sudoku-cell[data-row="2"],
-    .sudoku-cell[data-row="5"] {
-      border-bottom: 2px solid #334155;
+    .cell-no-border-right {
+      border-right: none !important;
     }
-    .sudoku-cell[data-row="8"] {
-      border-bottom: none;
+    .cell-no-border-bottom {
+      border-bottom: none !important;
     }
 
     /* 高亮状态样式 */
@@ -93,11 +92,9 @@
       color: #2563eb;
     }
 
-    /* 候选数草稿 3x3 网格 */
+    /* 候选数草稿网格（列数由 JS 根据 4/6/9 宫格动态设置） */
     .notes-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      grid-template-rows: repeat(3, 1fr);
       width: 100%;
       height: 100%;
       padding: 2px;
@@ -107,7 +104,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: clamp(8px, 1.8vw, 12px);
+      font-size: clamp(9px, 2vw, 13px);
       line-height: 1;
       color: #64748b;
       font-weight: 500;
@@ -143,11 +140,11 @@
   <header class="w-full max-w-4xl flex flex-col gap-3 mb-5">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-          交互式 9×9 数独
+        <h1 id="pageTitle" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+          交互式数独
         </h1>
         <p class="text-sm text-slate-500 mt-0.5">
-          纯手动解题体验 · 支持多难度、草稿笔记、实时高亮与冲突检测
+          支持 4宫格 / 6宫格 / 9宫格 · 纯手动解题、草稿笔记、实时高亮与冲突检测
         </p>
       </div>
       <div class="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
@@ -176,31 +173,62 @@
       </div>
     </div>
 
-    <!-- 难度切换工具栏 -->
-    <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl p-2 shadow-sm">
-      <div class="flex items-center gap-1.5" role="group" aria-label="难度选择">
-        <span class="text-xs font-semibold text-slate-500 px-2">难度</span>
-        <button
-          type="button"
-          data-difficulty="easy"
-          class="difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
-        >
-          简单
-        </button>
-        <button
-          type="button"
-          data-difficulty="medium"
-          class="difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
-        >
-          中等
-        </button>
-        <button
-          type="button"
-          data-difficulty="hard"
-          class="difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
-        >
-          困难
-        </button>
+    <!-- 宫格模式、难度切换工具栏 -->
+    <div class="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-slate-200 rounded-2xl p-2 shadow-sm">
+      <div class="flex flex-wrap items-center gap-3">
+        <!-- 宫格模式切换 -->
+        <div class="flex items-center gap-1" role="group" aria-label="宫格模式选择">
+          <span class="text-xs font-semibold text-slate-500 px-2">模式</span>
+          <button
+            type="button"
+            data-size="4"
+            class="size-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+          >
+            4宫格
+          </button>
+          <button
+            type="button"
+            data-size="6"
+            class="size-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+          >
+            6宫格
+          </button>
+          <button
+            type="button"
+            data-size="9"
+            class="size-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+          >
+            9宫格
+          </button>
+        </div>
+
+        <div class="hidden sm:block w-px h-5 bg-slate-200"></div>
+
+        <!-- 难度切换 -->
+        <div class="flex items-center gap-1" role="group" aria-label="难度选择">
+          <span class="text-xs font-semibold text-slate-500 px-2">难度</span>
+          <button
+            type="button"
+            data-difficulty="easy"
+            class="difficulty-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+          >
+            简单
+          </button>
+          <button
+            type="button"
+            data-difficulty="medium"
+            class="difficulty-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+          >
+            中等
+          </button>
+          <button
+            type="button"
+            data-difficulty="hard"
+            class="difficulty-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition"
+          >
+            困难
+          </button>
+        </div>
       </div>
 
       <button
@@ -229,8 +257,8 @@
     <!-- 棋盘区域 -->
     <section class="lg:col-span-7 w-full max-w-[520px] mx-auto">
       <div class="relative bg-white p-2.5 sm:p-3.5 rounded-2xl shadow-md border border-slate-200">
-        <div id="sudokuBoard" class="sudoku-grid" role="grid" aria-label="9乘9数独棋盘">
-          <!-- 81个格子将由 JavaScript 动态生成 -->
+        <div id="sudokuBoard" class="sudoku-grid" role="grid" aria-label="数独棋盘">
+          <!-- 格子将由 JavaScript 根据 4/6/9 模式动态生成 -->
         </div>
 
         <!-- 暂停遮罩层 -->
@@ -254,7 +282,7 @@
           </button>
         </div>
       </div>
-      <p class="text-xs text-slate-400 text-center mt-2.5">
+      <p id="keyboardTip" class="text-xs text-slate-400 text-center mt-2.5">
         提示：点击格子后，可使用键盘数字 <kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">1-9</kbd>、方向键移动、<kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">Backspace</kbd> 清空、<kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">N</kbd> 切换草稿模式。
       </p>
     </section>
@@ -357,14 +385,14 @@
         </div>
       </div>
 
-      <!-- 屏幕数字键盘 1-9 -->
+      <!-- 屏幕数字键盘 -->
       <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
         <div class="flex items-center justify-between mb-2.5">
           <span class="text-xs font-semibold text-slate-500">数字键盘</span>
           <span id="keypadHint" class="text-xs text-slate-400">当前：填入正式数字</span>
         </div>
-        <div id="numberPad" class="grid grid-cols-3 sm:grid-cols-9 lg:grid-cols-3 gap-2">
-          <!-- 数字 1-9 按钮由 JS 生成 -->
+        <div id="numberPad" class="grid gap-2">
+          <!-- 数字按钮由 JS 根据 4/6/9 模式动态生成 -->
         </div>
       </div>
 
@@ -409,10 +437,14 @@
         </svg>
       </div>
       <h2 class="text-xl font-extrabold text-slate-900">恭喜完成！</h2>
-      <p class="text-sm text-slate-500 mt-2">
-        所有 81 个格子均已填满，且完全符合数独规则。
+      <p id="winSummaryText" class="text-sm text-slate-500 mt-2">
+        所有格子均已填满，且完全符合数独规则。
       </p>
-      <div class="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
+      <div class="mt-4 flex items-center justify-center gap-2 flex-wrap">
+        <div class="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-xl border border-indigo-100">
+          <span class="text-xs">模式</span>
+          <span id="winModeText" class="text-sm font-bold">9宫格</span>
+        </div>
         <div class="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 px-3 py-1.5 rounded-xl border border-blue-100">
           <span class="text-xs">难度</span>
           <span id="winDifficultyText" class="text-sm font-bold">中等</span>
@@ -444,8 +476,48 @@
   </div>
 
   <script>
-    // 默认中等难度经典初始题目
-    const DEFAULT_MEDIUM_PUZZLE = [
+    // 盘面模式配置（4宫格: 2x2，6宫格: 2行x3列，9宫格: 3x3）
+    const GRID_MODES = {
+      4: {
+        size: 4,
+        boxRows: 2,
+        boxCols: 2,
+        label: '4宫格',
+        notesCols: 2,
+        keypadClass: 'grid-cols-4',
+        fontClass: 'text-2xl sm:text-3xl md:text-4xl',
+        clues: { easy: 10, medium: 7, hard: 5 }
+      },
+      6: {
+        size: 6,
+        boxRows: 2,
+        boxCols: 3,
+        label: '6宫格',
+        notesCols: 3,
+        keypadClass: 'grid-cols-3 sm:grid-cols-6 lg:grid-cols-3',
+        fontClass: 'text-xl sm:text-2xl md:text-3xl',
+        clues: { easy: 22, medium: 17, hard: 13 }
+      },
+      9: {
+        size: 9,
+        boxRows: 3,
+        boxCols: 3,
+        label: '9宫格',
+        notesCols: 3,
+        keypadClass: 'grid-cols-3 sm:grid-cols-9 lg:grid-cols-3',
+        fontClass: 'text-xl sm:text-2xl md:text-[26px]',
+        clues: { easy: 40, medium: 32, hard: 25 }
+      }
+    };
+
+    const DIFFICULTY_LABELS = {
+      easy: '简单',
+      medium: '中等',
+      hard: '困难'
+    };
+
+    // 默认 9×9 中等难度经典初始题目
+    const DEFAULT_MEDIUM_9 = [
       [5, 3, 0, 0, 7, 0, 0, 0, 0],
       [6, 0, 0, 1, 9, 5, 0, 0, 0],
       [0, 9, 8, 0, 0, 0, 0, 6, 0],
@@ -457,19 +529,12 @@
       [0, 0, 0, 0, 8, 0, 0, 7, 9]
     ];
 
-    // 难度配置（保留的已知数字个数）
-    const DIFFICULTY_CONFIG = {
-      easy: { label: '简单', clues: 40 },
-      medium: { label: '中等', clues: 32 },
-      hard: { label: '困难', clues: 25 }
-    };
-
-    // 游戏状态
+    // 当前模式与游戏状态
+    let gridSize = 9;
     let currentDifficulty = 'medium';
-    let initialPuzzle = cloneGrid(DEFAULT_MEDIUM_PUZZLE);
+    let initialPuzzle = cloneGrid(DEFAULT_MEDIUM_9);
     let board = cloneGrid(initialPuzzle);
-    // notes[r][c] 为 Set<number>
-    let notes = createEmptyNotes();
+    let notes = createEmptyNotes(gridSize);
     let selected = { row: 0, col: 0 };
     let notesMode = false;
     let showConflicts = true;
@@ -486,12 +551,14 @@
     const numberPadEl = document.getElementById('numberPad');
     const progressTextEl = document.getElementById('progressText');
     const timerTextEl = document.getElementById('timerText');
+    const keyboardTipEl = document.getElementById('keyboardTip');
     const pauseBtn = document.getElementById('pauseBtn');
     const pauseIcon = document.getElementById('pauseIcon');
     const playIcon = document.getElementById('playIcon');
     const pauseOverlay = document.getElementById('pauseOverlay');
     const resumeBtn = document.getElementById('resumeBtn');
 
+    const sizeBtns = document.querySelectorAll('.size-btn');
     const difficultyBtns = document.querySelectorAll('.difficulty-btn');
     const newGameBtn = document.getElementById('newGameBtn');
 
@@ -518,20 +585,27 @@
     const confirmResetBtn = document.getElementById('confirmResetBtn');
 
     const winModal = document.getElementById('winModal');
+    const winSummaryText = document.getElementById('winSummaryText');
+    const winModeText = document.getElementById('winModeText');
     const winDifficultyText = document.getElementById('winDifficultyText');
     const winTimeText = document.getElementById('winTimeText');
     const closeWinModalBtn = document.getElementById('closeWinModalBtn');
     const nextLevelBtn = document.getElementById('nextLevelBtn');
     const winDiffBtns = document.querySelectorAll('.win-diff-btn');
 
+    // 获取当前模式配置
+    function getMode() {
+      return GRID_MODES[gridSize];
+    }
+
     // 工具函数：深拷贝棋盘与笔记
     function cloneGrid(grid) {
       return grid.map(row => [...row]);
     }
 
-    function createEmptyNotes() {
-      return Array.from({ length: 9 }, () =>
-        Array.from({ length: 9 }, () => new Set())
+    function createEmptyNotes(size = gridSize) {
+      return Array.from({ length: size }, () =>
+        Array.from({ length: size }, () => new Set())
       );
     }
 
@@ -549,7 +623,7 @@
       return `${m}:${s}`;
     }
 
-    // 洗牌算法（用于生成随机合法终盘与随机挖空）
+    // 洗牌算法
     function shuffleArray(arr) {
       for (let i = arr.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -558,31 +632,34 @@
       return arr;
     }
 
-    // 检查某位置填入 num 是否合法（用于生成器）
-    function isSafeToPlace(grid, row, col, num) {
-      for (let i = 0; i < 9; i++) {
+    // 检查某位置填入 num 是否合法（支持 4/6/9 宫格）
+    function isSafeToPlace(grid, row, col, num, mode) {
+      const { size, boxRows, boxCols } = mode;
+      for (let i = 0; i < size; i++) {
         if (grid[row][i] === num || grid[i][col] === num) return false;
       }
-      const boxR = Math.floor(row / 3) * 3;
-      const boxC = Math.floor(col / 3) * 3;
-      for (let dr = 0; dr < 3; dr++) {
-        for (let dc = 0; dc < 3; dc++) {
+      const boxR = Math.floor(row / boxRows) * boxRows;
+      const boxC = Math.floor(col / boxCols) * boxCols;
+      for (let dr = 0; dr < boxRows; dr++) {
+        for (let dc = 0; dc < boxCols; dc++) {
           if (grid[boxR + dr][boxC + dc] === num) return false;
         }
       }
       return true;
     }
 
-    // 随机化回溯填充完整合法数独终盘
-    function fillFullGrid(grid) {
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
+    // 随机化回溯填充完整合法数独终盘（支持 4/6/9 宫格）
+    function fillFullGrid(grid, mode) {
+      const { size } = mode;
+      const baseNums = Array.from({ length: size }, (_, i) => i + 1);
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           if (grid[r][c] === 0) {
-            const nums = shuffleArray([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+            const nums = shuffleArray([...baseNums]);
             for (const num of nums) {
-              if (isSafeToPlace(grid, r, c, num)) {
+              if (isSafeToPlace(grid, r, c, num, mode)) {
                 grid[r][c] = num;
-                if (fillFullGrid(grid)) return true;
+                if (fillFullGrid(grid, mode)) return true;
                 grid[r][c] = 0;
               }
             }
@@ -593,21 +670,23 @@
       return true;
     }
 
-    // 生成指定难度的新数独题目（确保从完整终盘挖空，一定有解）
-    function generatePuzzle(difficulty) {
-      const targetClues = DIFFICULTY_CONFIG[difficulty].clues;
-      const grid = Array.from({ length: 9 }, () => Array(9).fill(0));
-      fillFullGrid(grid);
+    // 生成指定模式与难度的新数独题目
+    function generatePuzzle(size, difficulty) {
+      const mode = GRID_MODES[size];
+      const totalCells = size * size;
+      const targetClues = mode.clues[difficulty];
+      const grid = Array.from({ length: size }, () => Array(size).fill(0));
+      fillFullGrid(grid, mode);
 
       const positions = [];
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           positions.push([r, c]);
         }
       }
       shuffleArray(positions);
 
-      const toRemove = 81 - targetClues;
+      const toRemove = totalCells - targetClues;
       for (let i = 0; i < toRemove; i++) {
         const [r, c] = positions[i];
         grid[r][c] = 0;
@@ -649,25 +728,45 @@
       }
     }
 
+    // 更新模式按钮与键盘提示 UI
+    function updateModeUI() {
+      sizeBtns.forEach(btn => {
+        const sz = Number(btn.dataset.size);
+        if (sz === gridSize) {
+          btn.className = 'size-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition';
+        } else {
+          btn.className = 'size-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition';
+        }
+      });
+
+      keyboardTipEl.innerHTML = `提示：点击格子后，可使用键盘数字 <kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">1-${gridSize}</kbd>、方向键移动、<kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">Backspace</kbd> 清空、<kbd class="px-1.5 py-0.5 bg-slate-200/70 rounded text-slate-600 font-medium">N</kbd> 切换草稿模式。`;
+    }
+
     // 更新难度按钮高亮状态
     function updateDifficultyUI() {
       difficultyBtns.forEach(btn => {
         const diff = btn.dataset.difficulty;
         if (diff === currentDifficulty) {
-          btn.className = 'difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm transition';
+          btn.className = 'difficulty-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm transition';
         } else {
-          btn.className = 'difficulty-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition';
+          btn.className = 'difficulty-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition';
         }
       });
     }
 
-    // 开始全新一关
-    function startNewGame(difficulty = currentDifficulty) {
+    // 开始全新一关（支持同时切换模式与难度）
+    function startNewGame(difficulty = currentDifficulty, newSize = gridSize) {
+      const sizeChanged = newSize !== gridSize;
+      gridSize = newSize;
       currentDifficulty = difficulty;
+      selected = { row: 0, col: 0 };
+
+      updateModeUI();
       updateDifficultyUI();
-      initialPuzzle = generatePuzzle(currentDifficulty);
+
+      initialPuzzle = generatePuzzle(gridSize, currentDifficulty);
       board = cloneGrid(initialPuzzle);
-      notes = createEmptyNotes();
+      notes = createEmptyNotes(gridSize);
       history = [];
       redoStack = [];
       secondsElapsed = 0;
@@ -679,8 +778,13 @@
       winModal.classList.remove('flex');
       resetModal.classList.add('hidden');
       resetModal.classList.remove('flex');
+
+      if (sizeChanged) {
+        buildBoardDOM();
+        buildNumberPadDOM();
+      }
       renderBoard();
-      showBanner(`已生成新的「${DIFFICULTY_CONFIG[currentDifficulty].label}」难度关卡，祝你挑战成功！`, 'info');
+      showBanner(`已生成新的「${getMode().label} · ${DIFFICULTY_LABELS[currentDifficulty]}」关卡，祝你挑战成功！`, 'info');
     }
 
     // 顶部提示消息
@@ -702,14 +806,15 @@
       }, 5000);
     }
 
-    // 计算当前棋盘所有存在冲突的格子
+    // 计算当前棋盘所有存在冲突的格子（动态适配 4/6/9 宫格）
     function getConflicts() {
       const conflicts = new Set();
+      const { size, boxRows, boxCols } = getMode();
 
       // 检查行
-      for (let r = 0; r < 9; r++) {
+      for (let r = 0; r < size; r++) {
         const seen = new Map();
-        for (let c = 0; c < 9; c++) {
+        for (let c = 0; c < size; c++) {
           const val = board[r][c];
           if (val === 0) continue;
           if (seen.has(val)) {
@@ -722,9 +827,9 @@
       }
 
       // 检查列
-      for (let c = 0; c < 9; c++) {
+      for (let c = 0; c < size; c++) {
         const seen = new Map();
-        for (let r = 0; r < 9; r++) {
+        for (let r = 0; r < size; r++) {
           const val = board[r][c];
           if (val === 0) continue;
           if (seen.has(val)) {
@@ -736,14 +841,16 @@
         }
       }
 
-      // 检查 3x3 宫格
-      for (let br = 0; br < 3; br++) {
-        for (let bc = 0; bc < 3; bc++) {
+      // 检查宫格
+      const numBoxR = size / boxRows;
+      const numBoxC = size / boxCols;
+      for (let br = 0; br < numBoxR; br++) {
+        for (let bc = 0; bc < numBoxC; bc++) {
           const seen = new Map();
-          for (let dr = 0; dr < 3; dr++) {
-            for (let dc = 0; dc < 3; dc++) {
-              const r = br * 3 + dr;
-              const c = bc * 3 + dc;
+          for (let dr = 0; dr < boxRows; dr++) {
+            for (let dc = 0; dc < boxCols; dc++) {
+              const r = br * boxRows + dr;
+              const c = bc * boxCols + dc;
               const val = board[r][c];
               if (val === 0) continue;
               if (seen.has(val)) {
@@ -776,11 +883,17 @@
       redoBtn.disabled = redoStack.length === 0;
     }
 
-    // 初始化构建 81 个格子 DOM
+    // 初始化构建当前模式格子 DOM
     function buildBoardDOM() {
+      const mode = getMode();
+      const { size, boxRows, boxCols, notesCols, fontClass } = mode;
       boardEl.innerHTML = '';
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
+      boardEl.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
+      boardEl.style.gridTemplateRows = `repeat(${size}, minmax(0, 1fr))`;
+      boardEl.setAttribute('aria-label', `${size}乘${size}数独棋盘`);
+
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const cell = document.createElement('div');
           cell.className = 'sudoku-cell';
           cell.dataset.row = r;
@@ -788,12 +901,29 @@
           cell.setAttribute('role', 'gridcell');
           cell.setAttribute('tabindex', '-1');
 
+          // 动态设置宫格粗边框与外边界无重复边框
+          if (c === size - 1) {
+            cell.classList.add('cell-no-border-right');
+          } else if ((c + 1) % boxCols === 0) {
+            cell.classList.add('cell-border-right-thick');
+          }
+
+          if (r === size - 1) {
+            cell.classList.add('cell-no-border-bottom');
+          } else if ((r + 1) % boxRows === 0) {
+            cell.classList.add('cell-border-bottom-thick');
+          }
+
           const valueSpan = document.createElement('span');
-          valueSpan.className = 'cell-value text-xl sm:text-2xl md:text-[26px] leading-none';
+          valueSpan.className = `cell-value ${fontClass} leading-none`;
 
           const notesGrid = document.createElement('div');
           notesGrid.className = 'notes-grid hidden';
-          for (let n = 1; n <= 9; n++) {
+          notesGrid.style.gridTemplateColumns = `repeat(${notesCols}, 1fr)`;
+          const notesRows = Math.ceil(size / notesCols);
+          notesGrid.style.gridTemplateRows = `repeat(${notesRows}, 1fr)`;
+
+          for (let n = 1; n <= size; n++) {
             const noteEl = document.createElement('span');
             noteEl.className = 'note-num';
             noteEl.dataset.note = n;
@@ -813,10 +943,13 @@
       }
     }
 
-    // 初始化构建数字键盘 1-9
+    // 初始化构建数字键盘（1-4 / 1-6 / 1-9）
     function buildNumberPadDOM() {
+      const mode = getMode();
+      numberPadEl.className = `grid gap-2 ${mode.keypadClass}`;
       numberPadEl.innerHTML = '';
-      for (let n = 1; n <= 9; n++) {
+
+      for (let n = 1; n <= mode.size; n++) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.dataset.num = n;
@@ -834,18 +967,20 @@
 
     // 渲染棋盘与计数
     function renderBoard() {
+      const { size, boxRows, boxCols } = getMode();
+      const totalCells = size * size;
       const conflicts = showConflicts ? getConflicts() : new Set();
       const selVal = board[selected.row][selected.col];
-      const selBoxR = Math.floor(selected.row / 3);
-      const selBoxC = Math.floor(selected.col / 3);
+      const selBoxR = Math.floor(selected.row / boxRows);
+      const selBoxC = Math.floor(selected.col / boxCols);
 
       let filledCount = 0;
-      const counts = Array(10).fill(0);
+      const counts = Array(size + 1).fill(0);
 
       const cells = boardEl.children;
-      for (let i = 0; i < 81; i++) {
-        const r = Math.floor(i / 9);
-        const c = i % 9;
+      for (let i = 0; i < totalCells; i++) {
+        const r = Math.floor(i / size);
+        const c = i % size;
         const cell = cells[i];
         const valueSpan = cell.querySelector('.cell-value');
         const notesGrid = cell.querySelector('.notes-grid');
@@ -873,7 +1008,7 @@
         }
 
         // 高亮同行、同列、同宫格
-        const sameBox = Math.floor(r / 3) === selBoxR && Math.floor(c / 3) === selBoxC;
+        const sameBox = Math.floor(r / boxRows) === selBoxR && Math.floor(c / boxCols) === selBoxC;
         if (r === selected.row && c === selected.col) {
           cell.classList.add('cell-selected');
         } else if (r === selected.row || c === selected.col || sameBox) {
@@ -902,7 +1037,7 @@
           if (cellNotes.size > 0) {
             notesGrid.classList.remove('hidden');
             const noteSpans = notesGrid.children;
-            for (let n = 1; n <= 9; n++) {
+            for (let n = 1; n <= size; n++) {
               const ns = noteSpans[n - 1];
               if (cellNotes.has(n)) {
                 ns.textContent = n;
@@ -923,13 +1058,13 @@
       }
 
       // 更新进度显示
-      progressTextEl.textContent = `${filledCount} / 81`;
+      progressTextEl.textContent = `${filledCount} / ${totalCells}`;
 
       // 更新数字键盘上的剩余数量提示
       const numBtns = numberPadEl.querySelectorAll('.num-btn');
       numBtns.forEach(btn => {
         const n = Number(btn.dataset.num);
-        const remaining = 9 - counts[n];
+        const remaining = size - counts[n];
         const countEl = btn.querySelector('.num-count');
         if (remaining > 0) {
           countEl.textContent = `剩 ${remaining}`;
@@ -948,7 +1083,7 @@
 
     // 处理填入/修改数字
     function handleNumberInput(num) {
-      if (isPaused) return;
+      if (isPaused || num < 1 || num > gridSize) return;
       const { row, col } = selected;
       if (isFixed(row, col)) {
         showBanner('这是初始题目数字，不能修改哦。', 'info');
@@ -956,7 +1091,6 @@
       }
 
       if (notesMode) {
-        // 草稿模式：如果格子已有正式数字，先不切换或提示先清空
         if (board[row][col] !== 0) {
           showBanner('当前格子已有正式数字，请先清空后再添加候选数。', 'warning');
           return;
@@ -970,10 +1104,8 @@
         }
         renderBoard();
       } else {
-        // 正式填入模式
         ensureTimerStarted();
         if (board[row][col] === num && notes[row][col].size === 0) {
-          // 再次点击相同数字则清空
           pushHistory();
           board[row][col] = 0;
         } else {
@@ -986,11 +1118,11 @@
       }
     }
 
-    // 自动检测是否通关（81格填满且无任何冲突）
+    // 自动检测是否通关
     function checkAutoWin() {
       if (hasCompleted) return;
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
           if (board[r][c] === 0) return;
         }
       }
@@ -1003,7 +1135,9 @@
     function triggerWin() {
       hasCompleted = true;
       setPaused(false);
-      winDifficultyText.textContent = DIFFICULTY_CONFIG[currentDifficulty].label;
+      winSummaryText.textContent = `所有 ${gridSize * gridSize} 个格子均已填满，且完全符合数独规则。`;
+      winModeText.textContent = getMode().label;
+      winDifficultyText.textContent = DIFFICULTY_LABELS[currentDifficulty];
       winTimeText.textContent = formatTime(secondsElapsed);
       winModal.classList.remove('hidden');
       winModal.classList.add('flex');
@@ -1090,8 +1224,8 @@
     // 检查是否完成（不剧透答案）
     function handleCheckCompletion() {
       let emptyCount = 0;
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
           if (board[r][c] === 0) emptyCount++;
         }
       }
@@ -1111,14 +1245,13 @@
         return;
       }
 
-      // 全部填满且无冲突 -> 胜利
       triggerWin();
     }
 
     // 重置本局（保留当前题目，清空玩家填的内容）
     function performReset() {
       board = cloneGrid(initialPuzzle);
-      notes = createEmptyNotes();
+      notes = createEmptyNotes(gridSize);
       history = [];
       redoStack = [];
       secondsElapsed = 0;
@@ -1135,14 +1268,21 @@
     }
 
     // 绑定事件监听
-    difficultyBtns.forEach(btn => {
+    sizeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        const diff = btn.dataset.difficulty;
-        startNewGame(diff);
+        const newSize = Number(btn.dataset.size);
+        startNewGame(currentDifficulty, newSize);
       });
     });
 
-    newGameBtn.addEventListener('click', () => startNewGame(currentDifficulty));
+    difficultyBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const diff = btn.dataset.difficulty;
+        startNewGame(diff, gridSize);
+      });
+    });
+
+    newGameBtn.addEventListener('click', () => startNewGame(currentDifficulty, gridSize));
     pauseBtn.addEventListener('click', () => setPaused(!isPaused));
     resumeBtn.addEventListener('click', () => setPaused(false));
 
@@ -1171,17 +1311,16 @@
       winModal.classList.add('hidden');
       winModal.classList.remove('flex');
     });
-    nextLevelBtn.addEventListener('click', () => startNewGame(currentDifficulty));
+    nextLevelBtn.addEventListener('click', () => startNewGame(currentDifficulty, gridSize));
     winDiffBtns.forEach(btn => {
       btn.addEventListener('click', () => {
         const diff = btn.dataset.winDiff;
-        startNewGame(diff);
+        startNewGame(diff, gridSize);
       });
     });
 
     // 全局键盘交互
     document.addEventListener('keydown', (e) => {
-      // 如果弹窗打开，按 Esc 关闭
       if (e.key === 'Escape') {
         resetModal.classList.add('hidden');
         resetModal.classList.remove('flex');
@@ -1218,33 +1357,36 @@
       // 方向键移动选中格
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        selected.row = (selected.row + 8) % 9;
+        selected.row = (selected.row + gridSize - 1) % gridSize;
         renderBoard();
         return;
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        selected.row = (selected.row + 1) % 9;
+        selected.row = (selected.row + 1) % gridSize;
         renderBoard();
         return;
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        selected.col = (selected.col + 8) % 9;
+        selected.col = (selected.col + gridSize - 1) % gridSize;
         renderBoard();
         return;
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        selected.col = (selected.col + 1) % 9;
+        selected.col = (selected.col + 1) % gridSize;
         renderBoard();
         return;
       }
 
-      // 数字输入 1-9
+      // 数字输入（仅允许当前模式范围 1..gridSize）
       if (/^[1-9]$/.test(e.key)) {
-        e.preventDefault();
-        handleNumberInput(Number(e.key));
+        const num = Number(e.key);
+        if (num <= gridSize) {
+          e.preventDefault();
+          handleNumberInput(num);
+        }
         return;
       }
 
@@ -1256,6 +1398,7 @@
     });
 
     // 启动初始化
+    updateModeUI();
     updateDifficultyUI();
     buildBoardDOM();
     buildNumberPadDOM();
